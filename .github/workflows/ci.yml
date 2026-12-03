@@ -1,29 +1,33 @@
-
 name: CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     name: Build, Lint, Typecheck and Test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
-    timeout-minutes: 15
+    env:
+      CI: 'true'
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -32,16 +36,28 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Generate Prisma Client
+        run: npx --no-install prisma generate
+
+      - name: Dependency security audit
+        run: npm audit
+
+      - name: Production dependency audit
+        run: npm audit --omit=dev
+
       - name: TypeScript typecheck
         run: npm run typecheck
+
+      - name: Test TypeScript typecheck
+        run: npm run typecheck:test
 
       - name: Lint
         run: npm run lint
 
-      - name: Build
+      - name: Production build
         run: npm run build
 
-      - name: Run tests with coverage
+      - name: Tests with coverage
         run: npm run test:cov
 
       - name: Upload coverage report

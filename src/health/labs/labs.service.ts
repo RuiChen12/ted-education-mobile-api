@@ -52,7 +52,8 @@ export class LabsService {
         throw new BadRequestException('Invalid PDF file');
       }
 
-      this.logger.error('PDF extraction failed', error as Error);
+      // Parser errors may contain document text or identifiers. Never log them.
+      this.logger.error('PDF extraction failed');
       throw new InternalServerErrorException('Failed to process PDF');
     }
   }

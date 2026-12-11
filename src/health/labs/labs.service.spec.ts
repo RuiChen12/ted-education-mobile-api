@@ -293,7 +293,7 @@ describe('LabsService (unit)', () => {
 
     expect(errorSpy).toHaveBeenCalled();
     expect(errorSpy.mock.calls[0][0]).toBe('PDF extraction failed');
-    expect(errorSpy.mock.calls[0][1]).toBe(extractionError);
+    expect(errorSpy.mock.calls[0]).toEqual(['PDF extraction failed']);
     expect(String(errorSpy.mock.calls[0][0])).not.toContain('fake-pdf-bytes');
     expect(extractPdfDocumentWithOcrMock).not.toHaveBeenCalled();
     expect(parseLabReportDocumentMock).not.toHaveBeenCalled();
@@ -362,7 +362,7 @@ describe('LabsService (unit)', () => {
 
     expect(errorSpy).toHaveBeenCalled();
     expect(errorSpy.mock.calls[0][0]).toBe('PDF extraction failed');
-    expect(errorSpy.mock.calls[0][1]).toBe(ocrError);
+    expect(errorSpy.mock.calls[0]).toEqual(['PDF extraction failed']);
     expect(parseLabReportDocumentMock).not.toHaveBeenCalled();
   });
 
@@ -391,6 +391,6 @@ describe('LabsService (unit)', () => {
 
     expect(errorSpy).toHaveBeenCalled();
     expect(errorSpy.mock.calls[0][0]).toBe('PDF extraction failed');
-    expect(errorSpy.mock.calls[0][1]).toBe(parserError);
+    expect(errorSpy.mock.calls[0]).toEqual(['PDF extraction failed']);
   });
 });

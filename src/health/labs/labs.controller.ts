@@ -3,9 +3,12 @@ import {
   Post,
   UploadedFile,
   UseInterceptors,
+  UseGuards,
   ParseFilePipeBuilder,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiUnauthorizedResponse } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../../auth/jwt/jwt-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { LabsService } from './labs.service';
 import {
@@ -16,6 +19,9 @@ import {
 import type {} from 'multer';
 
 @Controller('health/labs')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth()
+@ApiUnauthorizedResponse({ description: 'Valid authenticated session required.' })
 export class LabsController {
   constructor(private readonly labsService: LabsService) {}
 

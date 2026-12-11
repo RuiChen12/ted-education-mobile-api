@@ -18,6 +18,7 @@ import { AppLoggerService } from './common/logging/logger.service';
 import { validateEnv } from './config/env.validation';
 import { EducationModule } from './education/education.module';
 import { HealthModule } from './health/health.module';
+import { LabsModule } from './health/labs/labs.module';
 import { ObserveModule } from './observe';
 import { ResourcesModule } from './resources/resources.module';
 import { TreatmentsModule } from './treatments/treatments.module';
@@ -64,6 +65,7 @@ import { TreatmentsModule } from './treatments/treatments.module';
 
     AuthModule,
     HealthModule,
+    LabsModule,
     EducationModule,
     TreatmentsModule,
     ResourcesModule,

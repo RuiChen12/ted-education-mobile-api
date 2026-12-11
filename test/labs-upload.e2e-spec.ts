@@ -20,7 +20,23 @@ import {
 } from '../src/health/labs/labs.constants';
 import * as digitalModule from '../src/health/labs/extraction/extraction.digital';
 import * as ocrModule from '../src/health/labs/extraction/extraction.ocr';
-import { HealthModule } from '../src/health/health.module';
+import { JwtService } from '@nestjs/jwt';
+import { JwtAuthGuard } from '../src/auth/jwt/jwt-auth.guard';
+import { JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from '../src/auth/jwt/jwt.config';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { LabsController } from '../src/health/labs/labs.controller';
+import { LabsService } from '../src/health/labs/labs.service';
+
+const owner = '00000000-0000-4000-8000-000000000001';
+const sid = '00000000-0000-4000-8000-000000000002';
+const jwt = new JwtService({secret:'test-only-lab-upload-key',signOptions:{algorithm:JWT_ALGORITHM,issuer:JWT_ISSUER,audience:JWT_AUDIENCE}});
+function accessToken() {return jwt.sign({sub:owner,sid,purpose:'access',sv:0},{expiresIn:'15m'});}
+let revoked = false;
+const mockPrisma = {
+  authSession:{findUnique:()=>Promise.resolve({userId:owner,revokedAt:revoked?new Date():null,expiresAt:new Date(Date.now()+600000),absoluteExpiresAt:new Date(Date.now()+600000),devicePlatform:null,lastActiveAt:new Date(),sessionVersion:0}),updateMany:()=>Promise.resolve({count:1})},
+  user:{findUnique:()=>Promise.resolve({id:owner,isActive:true,sessionVersion:0,passwordHash:null,emailVerifiedAt:null})},
+};
+const authProviders = [JwtAuthGuard,LabsService,{provide:JwtService,useValue:jwt},{provide:PrismaService,useValue:mockPrisma}];
 import { configureHttp } from '../src/common/configure-http';
 import { registerRequestContext } from './helpers/register-request-context';
 
@@ -154,7 +170,8 @@ function buildCorruptedPdfBuffer(): Buffer {
 
 async function createApp(): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
-    imports: [HealthModule],
+    controllers: [LabsController],
+    providers: authProviders,
   }).compile();
 
   const app = moduleRef.createNestApplication();
@@ -179,9 +196,10 @@ async function createRateLimitedApp(limit: number): Promise<INestApplication> {
           limit,
         },
       ]),
-      HealthModule,
     ],
+    controllers: [LabsController],
     providers: [
+      ...authProviders,
       {
         provide: APP_GUARD,
         useClass: ThrottlerGuard,
@@ -213,6 +231,17 @@ describe('Labs Upload (e2e)', () => {
     vi.restoreAllMocks();
   });
 
+  it('rejects missing, malformed and revoked authentication before reading the PDF', async () => {
+    const path = '/api/v1/health/labs/upload';
+    const pdf = buildDigitalLabPdf([['TSH 2.10 uIU/mL']]);
+    const file = {filename:'auth-test.pdf',contentType:'application/pdf'};
+    await request(app.getHttpServer()).post(path).attach(LABS_UPLOAD_FILE_FIELD,pdf,file).expect(401);
+    await request(app.getHttpServer()).post(path).set('Authorization','Bearer invalid-token').attach(LABS_UPLOAD_FILE_FIELD,pdf,file).expect(401);
+    revoked = true;
+    try { await request(app.getHttpServer()).post(path).set('Authorization',`Bearer ${accessToken()}`).attach(LABS_UPLOAD_FILE_FIELD,pdf,file).expect(401); }
+    finally { revoked = false; }
+  });
+
   it('uploads a valid digital PDF and returns parsed lab values with expected response contract', async () => {
     const pdf = buildDigitalLabPdf([
       [
@@ -224,6 +253,7 @@ describe('Labs Upload (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach(LABS_UPLOAD_FILE_FIELD, pdf, {
         filename: 'labs.pdf',
         contentType: 'application/pdf',
@@ -269,6 +299,7 @@ describe('Labs Upload (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach(LABS_UPLOAD_FILE_FIELD, pdf, {
         filename: 'no-supported-measurements.pdf',
         contentType: 'application/pdf',
@@ -294,6 +325,7 @@ describe('Labs Upload (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .expect(400);
 
     expect(response.body.error.code).toBe('BAD_REQUEST');
@@ -315,6 +347,7 @@ describe('Labs Upload (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach('wrongField', pdf, {
         filename: 'wrong-field.pdf',
         contentType: 'application/pdf',
@@ -333,6 +366,7 @@ describe('Labs Upload (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach(LABS_UPLOAD_FILE_FIELD, Buffer.from('not-a-pdf'), {
         filename: 'image.png',
         contentType: 'image/png',
@@ -351,6 +385,7 @@ describe('Labs Upload (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach(LABS_UPLOAD_FILE_FIELD, Buffer.alloc(0), {
         filename: 'empty.pdf',
         contentType: 'application/pdf',
@@ -378,6 +413,7 @@ describe('Labs Upload (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach(LABS_UPLOAD_FILE_FIELD, oversized, {
         filename: 'oversized.pdf',
         contentType: 'application/pdf',
@@ -393,6 +429,7 @@ describe('Labs Upload (e2e)', () => {
   it('returns HTTP 400 for corrupted PDF content and keeps client response safe', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach(LABS_UPLOAD_FILE_FIELD, buildCorruptedPdfBuffer(), {
         filename: 'corrupted.pdf',
         contentType: 'application/pdf',
@@ -419,6 +456,7 @@ describe('Labs Upload (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach(LABS_UPLOAD_FILE_FIELD, pdf, {
         filename: 'failure.pdf',
         contentType: 'application/pdf',
@@ -453,6 +491,7 @@ describe('Labs Upload Rate Limiting (e2e)', () => {
 
     await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach(LABS_UPLOAD_FILE_FIELD, pdf, {
         filename: 'rl-1.pdf',
         contentType: 'application/pdf',
@@ -461,6 +500,7 @@ describe('Labs Upload Rate Limiting (e2e)', () => {
 
     await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach(LABS_UPLOAD_FILE_FIELD, pdf, {
         filename: 'rl-2.pdf',
         contentType: 'application/pdf',
@@ -469,6 +509,7 @@ describe('Labs Upload Rate Limiting (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
+      .set('Authorization', `Bearer ${accessToken()}`)
       .attach(LABS_UPLOAD_FILE_FIELD, pdf, {
         filename: 'rl-3.pdf',
         contentType: 'application/pdf',
